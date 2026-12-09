@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">按时吃药</string>
+    <string name="tab_today">今日吃药</string>
+    <string name="tab_history">打卡记录</string>
+    <string name="add_plan">添加吃药计划</string>
+    <string name="edit_plan">编辑吃药计划</string>
+    <string name="empty_plans">还没有吃药计划，点击右下角「+」添加第一条吧</string>
+    <string name="empty_history">暂无打卡记录</string>
+    <string name="btn_check_in">打卡</string>
+    <string name="btn_checked">已打卡</string>
+    <string name="permission_banner_title">建议开启通知与精确闹钟权限</string>
+    <string name="permission_banner_action">去开启</string>
+</resources>
