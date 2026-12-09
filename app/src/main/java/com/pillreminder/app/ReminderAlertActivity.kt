@@ -60,8 +60,7 @@ class ReminderAlertActivity : AppCompatActivity() {
             append(plan.graceMinutes)
             append(" 分钟尚未打卡")
             if (plan.dosage.isNotBlank()) {
-                append("
-")
+                append("\n")
                 append(plan.dosage)
             }
         }
