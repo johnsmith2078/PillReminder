@@ -16,6 +16,7 @@ import com.google.android.material.button.MaterialButton
 import com.pillreminder.app.alarm.AlarmScheduler
 import com.pillreminder.app.alarm.NotificationHelper
 import com.pillreminder.app.data.MedicationStorage
+import com.pillreminder.app.model.DoseTime
 
 class ReminderAlertActivity : AppCompatActivity() {
 
@@ -39,10 +40,20 @@ class ReminderAlertActivity : AppCompatActivity() {
         setContentView(R.layout.activity_reminder_alert)
 
         val planId = intent.getLongExtra(AlarmScheduler.EXTRA_PLAN_ID, -1L)
+        val scheduledTime = intent.getStringExtra(AlarmScheduler.EXTRA_SCHEDULED_TIME) ?: ""
+        val doseIndex = intent.getIntExtra(AlarmScheduler.EXTRA_DOSE_INDEX, 0)
         val storage = MedicationStorage(this)
         val plan = storage.getPlanById(planId)
 
-        if (plan == null || storage.isTakenToday(plan.id)) {
+        if (plan == null) {
+            finish()
+            return
+        }
+
+        val dose: DoseTime? = plan.doseTimeFor(scheduledTime)
+            ?: plan.sortedTimes.getOrNull(doseIndex)
+
+        if (dose == null || storage.isDoseTakenToday(plan.id, dose)) {
             finish()
             return
         }
@@ -55,7 +66,7 @@ class ReminderAlertActivity : AppCompatActivity() {
         tvMedName.text = plan.name
         tvDetail.text = buildString {
             append("原定 ")
-            append(plan.formattedTime())
+            append(dose.formatted())
             append(" 服药，已超过 ")
             append(plan.graceMinutes)
             append(" 分钟尚未打卡")
@@ -69,17 +80,17 @@ class ReminderAlertActivity : AppCompatActivity() {
 
         btnTakeNow.setOnClickListener {
             stopAlertFeedback()
-            storage.markTakenToday(plan)
-            AlarmScheduler.cancelMissedFollowUp(this, plan.id)
-            NotificationHelper.cancelPlanNotifications(this, plan.id)
-            Toast.makeText(this, "已完成今日打卡：${plan.name}", Toast.LENGTH_SHORT).show()
+            storage.markDoseTaken(plan, dose)
+            AlarmScheduler.cancelMissedFollowUp(this, plan.id, doseIndex, scheduledTime)
+            NotificationHelper.cancelDoseNotification(this, plan.id, doseIndex)
+            Toast.makeText(this, "已完成打卡：${plan.name} ${dose.formatted()}", Toast.LENGTH_SHORT).show()
             finish()
         }
 
         btnSnooze.setOnClickListener {
             stopAlertFeedback()
-            NotificationHelper.cancelPlanNotifications(this, plan.id)
-            AlarmScheduler.scheduleMissedFollowUp(this, plan, delayMinutes = 10)
+            NotificationHelper.cancelDoseNotification(this, plan.id, doseIndex)
+            AlarmScheduler.scheduleMissedFollowUp(this, plan, dose, doseIndex, delayMinutes = 10)
             Toast.makeText(this, "将在 10 分钟后再次弹窗提醒", Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -90,8 +101,7 @@ class ReminderAlertActivity : AppCompatActivity() {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ringtone = RingtoneManager.getRingtone(this, uri)?.apply { play() }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
 
         try {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -103,15 +113,11 @@ class ReminderAlertActivity : AppCompatActivity() {
             }
             val pattern = longArrayOf(0, 450, 250, 450)
             vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     private fun stopAlertFeedback() {
-        try {
-            ringtone?.stop()
-        } catch (_: Exception) {
-        }
+        try { ringtone?.stop() } catch (_: Exception) {}
         ringtone = null
     }
 

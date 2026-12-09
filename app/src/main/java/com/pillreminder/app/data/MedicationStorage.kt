@@ -2,6 +2,7 @@ package com.pillreminder.app.data
 
 import android.content.Context
 import com.pillreminder.app.model.CheckInRecord
+import com.pillreminder.app.model.DoseTime
 import com.pillreminder.app.model.MedicationPlan
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,19 +21,32 @@ class MedicationStorage(context: Context) {
         val result = mutableListOf<MedicationPlan>()
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
+            val times = mutableListOf<DoseTime>()
+            // New multi-time format
+            val timesArr = obj.optJSONArray("times")
+            if (timesArr != null) {
+                for (t in 0 until timesArr.length()) {
+                    val timeStr = timesArr.getString(t)
+                    val parts = timeStr.split(":")
+                    times.add(DoseTime(parts[0].toInt(), parts.getOrElse(1) { "0" }.toInt()))
+                }
+            } else if (obj.has("hour")) {
+                // Legacy single-time plan: migrate on read
+                times.add(DoseTime(obj.getInt("hour"), obj.getInt("minute")))
+            }
+            if (times.isEmpty()) times.add(DoseTime(8, 0))
             result.add(
                 MedicationPlan(
                     id = obj.getLong("id"),
                     name = obj.getString("name"),
                     dosage = obj.optString("dosage", ""),
-                    hour = obj.getInt("hour"),
-                    minute = obj.getInt("minute"),
+                    times = times,
                     graceMinutes = obj.optInt("graceMinutes", 15),
                     enabled = obj.optBoolean("enabled", true)
                 )
             )
         }
-        return result.sortedBy { it.minuteOfDay() }
+        return result.sortedBy { it.sortedTimes.firstOrNull()?.minuteOfDay() ?: 0 }
     }
 
     fun getPlanById(planId: Long): MedicationPlan? {
@@ -62,8 +76,7 @@ class MedicationStorage(context: Context) {
                 put("id", plan.id)
                 put("name", plan.name)
                 put("dosage", plan.dosage)
-                put("hour", plan.hour)
-                put("minute", plan.minute)
+                put("times", JSONArray(plan.sortedTimes.map { it.formatted() }))
                 put("graceMinutes", plan.graceMinutes)
                 put("enabled", plan.enabled)
             }
@@ -94,25 +107,41 @@ class MedicationStorage(context: Context) {
         return result.sortedByDescending { it.takenTimestamp }
     }
 
-    fun getTodayRecordForPlan(planId: Long, dateKey: String = todayDateKey()): CheckInRecord? {
-        return getRecords().firstOrNull { it.planId == planId && it.dateKey == dateKey }
+    fun getTodayRecordsForPlan(planId: Long, dateKey: String = todayDateKey()): List<CheckInRecord> {
+        return getRecords().filter { it.planId == planId && it.dateKey == dateKey }
     }
 
-    fun isTakenToday(planId: Long, dateKey: String = todayDateKey()): Boolean {
-        return getTodayRecordForPlan(planId, dateKey) != null
+    fun getRecordForDose(planId: Long, scheduledTime: String, dateKey: String = todayDateKey()): CheckInRecord? {
+        return getRecords().firstOrNull {
+            it.planId == planId && it.dateKey == dateKey && it.scheduledTime == scheduledTime
+        }
     }
 
-    fun markTakenToday(plan: MedicationPlan, nowMillis: Long = System.currentTimeMillis()): CheckInRecord {
+    fun isDoseTakenToday(planId: Long, dose: DoseTime, dateKey: String = todayDateKey()): Boolean {
+        return getRecordForDose(planId, dose.formatted(), dateKey) != null
+    }
+
+    fun isPlanFullyTakenToday(plan: MedicationPlan, dateKey: String = todayDateKey()): Boolean {
+        val taken = getTodayRecordsForPlan(plan.id, dateKey).map { it.scheduledTime }.toSet()
+        return plan.sortedTimes.isNotEmpty() && plan.sortedTimes.all { it.formatted() in taken }
+    }
+
+    fun markDoseTaken(
+        plan: MedicationPlan,
+        dose: DoseTime,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CheckInRecord {
+        val timeText = dose.formatted()
         val dateKey = formatDateKey(nowMillis)
-        val existing = getTodayRecordForPlan(plan.id, dateKey)
+        val existing = getRecordForDose(plan.id, timeText, dateKey)
         if (existing != null) {
             return existing
         }
 
         val scheduledCal = Calendar.getInstance().apply {
             timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, plan.hour)
-            set(Calendar.MINUTE, plan.minute)
+            set(Calendar.HOUR_OF_DAY, dose.hour)
+            set(Calendar.MINUTE, dose.minute)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
@@ -125,20 +154,21 @@ class MedicationStorage(context: Context) {
             planName = plan.name,
             dosage = plan.dosage,
             dateKey = dateKey,
-            scheduledTime = plan.formattedTime(),
+            scheduledTime = timeText,
             takenTimestamp = nowMillis,
             isLate = isLate
         )
 
         val list = getRecords().toMutableList()
         list.add(0, record)
-        // Keep up to 500 recent records
         writeRecords(list.take(500))
         return record
     }
 
-    fun undoTakenToday(planId: Long, dateKey: String = todayDateKey()) {
-        val list = getRecords().filterNot { it.planId == planId && it.dateKey == dateKey }
+    fun undoDoseTaken(planId: Long, scheduledTime: String, dateKey: String = todayDateKey()) {
+        val list = getRecords().filterNot {
+            it.planId == planId && it.dateKey == dateKey && it.scheduledTime == scheduledTime
+        }
         writeRecords(list)
     }
 

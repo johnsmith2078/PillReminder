@@ -12,28 +12,29 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val planId = intent.getLongExtra(AlarmScheduler.EXTRA_PLAN_ID, -1L)
         val alarmType = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_TYPE) ?: AlarmScheduler.TYPE_DUE
+        val scheduledTime = intent.getStringExtra(AlarmScheduler.EXTRA_SCHEDULED_TIME) ?: ""
+        val doseIndex = intent.getIntExtra(AlarmScheduler.EXTRA_DOSE_INDEX, 0)
         if (planId <= 0L) return
 
         val storage = MedicationStorage(context)
         val plan = storage.getPlanById(planId) ?: return
         if (!plan.enabled) return
 
+        val dose = plan.doseTimeFor(scheduledTime) ?: plan.sortedTimes.getOrNull(doseIndex) ?: return
+
         when (alarmType) {
             AlarmScheduler.TYPE_DUE -> {
-                // Always schedule tomorrow's daily alarm
-                AlarmScheduler.scheduleDailyDue(context, plan)
+                // Schedule next day's alarm for this dose
+                AlarmScheduler.scheduleDailyDueForDose(context, plan, dose, plan.slotIndex(dose).coerceAtLeast(0))
 
-                if (!storage.isTakenToday(plan.id)) {
-                    NotificationHelper.showDueNotification(context, plan)
-                    // Automatically schedule missed-dose popup if still not checked in after graceMinutes
-                    AlarmScheduler.scheduleMissedFollowUp(context, plan, plan.graceMinutes)
+                if (!storage.isDoseTakenToday(plan.id, dose)) {
+                    NotificationHelper.showDueNotification(context, plan, dose, doseIndex)
+                    AlarmScheduler.scheduleMissedFollowUp(context, plan, dose, doseIndex, plan.graceMinutes)
                 }
             }
-
             AlarmScheduler.TYPE_MISSED -> {
-                // Only pop up if user still hasn't checked in today
-                if (!storage.isTakenToday(plan.id)) {
-                    NotificationHelper.showMissedPopupNotification(context, plan)
+                if (!storage.isDoseTakenToday(plan.id, dose)) {
+                    NotificationHelper.showMissedPopupNotification(context, plan, dose, doseIndex)
                 }
             }
         }

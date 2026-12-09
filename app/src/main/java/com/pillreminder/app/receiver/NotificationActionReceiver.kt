@@ -13,16 +13,19 @@ class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_MARK_TAKEN) return
         val planId = intent.getLongExtra(AlarmScheduler.EXTRA_PLAN_ID, -1L)
+        val scheduledTime = intent.getStringExtra(AlarmScheduler.EXTRA_SCHEDULED_TIME) ?: ""
+        val doseIndex = intent.getIntExtra(AlarmScheduler.EXTRA_DOSE_INDEX, 0)
         if (planId <= 0L) return
 
         val storage = MedicationStorage(context)
         val plan = storage.getPlanById(planId) ?: return
+        val dose = plan.doseTimeFor(scheduledTime) ?: plan.sortedTimes.getOrNull(doseIndex) ?: return
 
-        storage.markTakenToday(plan)
-        AlarmScheduler.cancelMissedFollowUp(context, plan.id)
-        NotificationHelper.cancelPlanNotifications(context, plan.id)
+        storage.markDoseTaken(plan, dose)
+        AlarmScheduler.cancelMissedFollowUp(context, plan.id, doseIndex, scheduledTime)
+        NotificationHelper.cancelDoseNotification(context, plan.id, doseIndex)
 
-        Toast.makeText(context, "已打卡：${plan.name}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "已打卡：${plan.name} ${dose.formatted()}", Toast.LENGTH_SHORT).show()
     }
 
     companion object {
